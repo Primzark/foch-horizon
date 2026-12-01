@@ -160,15 +160,18 @@ export default function CityHubPage() {
 
   const city = cityQuery.data ?? cityBySlug.get(citySlug);
   const siteUrl = getSiteUrl();
+  const isLeHavre = cityGuide?.id === "le-havre";
   const pageTitle = cityGuide?.pageTitle ?? `Immobilier ${atLocation(city?.name ?? "")}`;
-  const pageDescription = cityGuide?.id === "le-havre"
+  const pageDescription = isLeHavre
     ? "Immobilier au Havre : appartements et maisons à vendre, informations sur les quartiers et estimation de votre bien. Foch Immobilier vous accompagne depuis 1972."
     : cityGuide
       ? `${cityGuide.subtitle}. Habitat, écoles, commerces, déplacements et repères immobiliers.`
       : `Découvrez nos biens et notre accompagnement immobilier ${atLocation(city?.name ?? "Le Havre")}.`;
 
   useSeo({
-    title: cityGuide || city ? `${pageTitle} | Foch Immobilier` : "Ville introuvable | Foch Immobilier",
+    title: cityGuide || city
+      ? `${isLeHavre ? "Immobilier au Havre : maisons et appartements à vendre" : pageTitle} | Foch Immobilier`
+      : "Ville introuvable | Foch Immobilier",
     description: pageDescription,
     canonicalPath: `/immobilier/${cityGuide?.id ?? citySlug}`,
     image: cityGuide?.heroImage.src ?? city?.heroImageUrl ?? "/images/agence-foch.jpg",
@@ -282,6 +285,14 @@ export default function CityHubPage() {
         reducedMotion={reducedMotion}
       />
 
+      {isLeHavre && (
+        <nav className="mt-6 flex flex-wrap gap-3" aria-label="Annonces à vendre au Havre">
+          <Button asChild variant="brand"><a href="#annonces-le-havre">Biens à vendre au Havre</a></Button>
+          <Button asChild variant="outline"><Link to="/biens?city=le-havre&type=appartement">Appartements à vendre</Link></Button>
+          <Button asChild variant="outline"><Link to="/biens?city=le-havre&type=maison_villa">Maisons à vendre</Link></Button>
+        </nav>
+      )}
+
       {cityGuide && (
         <section className="mt-8 rounded-2xl border border-border bg-card p-6 sm:p-8" aria-labelledby="city-guide-title">
           <header className="mb-6 max-w-3xl">
@@ -289,6 +300,11 @@ export default function CityHubPage() {
             <h2 id="city-guide-title" className="mt-2 font-display text-3xl">Vivre {atLocation(cityGuide.name)}</h2>
           </header>
           <GeographyGuideDetails guide={cityGuide} />
+          {isLeHavre && (
+            <Link to="/histoire-immobilier-le-havre" className="mt-5 inline-block text-sm text-brand-strong underline underline-offset-4">
+              Découvrir l’histoire de l’immobilier au Havre
+            </Link>
+          )}
         </section>
       )}
 
@@ -300,34 +316,34 @@ export default function CityHubPage() {
         />
       )}
 
-      <section data-live-content={`/biens?${allResultsParams.toString()}`} className="mt-8">
+      <section id={isLeHavre ? "annonces-le-havre" : undefined} data-live-content={`/biens?${allResultsParams.toString()}`} className="mt-8 scroll-mt-24">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h2 className="font-display text-3xl">Biens immobiliers {atLocation(city.name)}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {cityProperties.length} annonce{cityProperties.length > 1 ? "s" : ""} actuellement disponible{cityProperties.length > 1 ? "s" : ""}.
-            </p>
-          </div>
+          <h2 className="font-display text-3xl">{isLeHavre ? "Appartements et maisons à vendre au Havre" : `Biens immobiliers ${atLocation(city.name)}`}</h2>
           <Button variant="brand" asChild className="h-auto min-h-10 whitespace-normal text-center">
             <Link to={`/biens?${allResultsParams.toString()}`}>Voir tous les résultats</Link>
           </Button>
         </div>
 
-        {cityProperties.length === 0 ? (
-          <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
-            {propertiesQuery.isLoading
-              ? "Chargement des annonces du secteur…"
-              : propertiesQuery.isError
-              ? "Les annonces ne sont pas disponibles pour le moment. Réessayez un peu plus tard."
-              : `Aucune annonce active pour le moment ${atLocation(cityGuide?.name ?? city.name)}. Contactez-nous pour recevoir une alerte personnalisée.`}
-          </div>
-        ) : (
-          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-            {cityProperties.map((item, index) => (
-              <ListingCard key={item.id} item={item} browseItems={cityProperties} revealIndex={index} />
-            ))}
-          </div>
-        )}
+        <div data-le-havre-listings={isLeHavre ? "" : undefined}>
+          {cityProperties.length === 0 ? (
+            <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
+              {propertiesQuery.isLoading
+                ? "Chargement des annonces du secteur…"
+                : propertiesQuery.isError
+                ? "Les annonces ne sont pas disponibles pour le moment. Réessayez un peu plus tard."
+                : `Aucune annonce active pour le moment ${atLocation(cityGuide?.name ?? city.name)}. Contactez-nous pour recevoir une alerte personnalisée.`}
+            </div>
+          ) : (
+            <>
+              <p className="mb-4 text-sm text-muted-foreground">{cityProperties.length} annonce{cityProperties.length > 1 ? "s" : ""} dans ce secteur.</p>
+              <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+                {cityProperties.map((item, index) => (
+                  <ListingCard key={item.id} item={item} browseItems={cityProperties} revealIndex={index} />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
       </section>
 
       <section className="mt-10 rounded-2xl border border-border bg-card p-6">

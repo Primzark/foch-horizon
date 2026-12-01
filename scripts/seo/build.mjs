@@ -6,6 +6,7 @@ import path from 'node:path';
 // Vite's .env.local is for development; never ship localhost canonicals.
 const siteUrl = (process.env.VITE_PUBLIC_SITE_URL || 'https://foch-horizon.vercel.app').replace(/\/+$/, '');
 if (!/^https:\/\//.test(siteUrl) || /localhost|127\.0\.0\.1/.test(siteUrl)) throw new Error('Production VITE_PUBLIC_SITE_URL must be a public HTTPS origin.');
+const isVercelBuild = process.env.VERCEL === '1';
 process.env.VITE_PUBLIC_SITE_URL = siteUrl;
 process.env.NODE_ENV = "production";
 const loader = await createServer({ optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true }, appType: 'custom' });
@@ -195,11 +196,12 @@ const propertyImagePreload = [
 ].join("\n");
 await writeFile('dist/spa.html', templateWithRobots.replace('</head>', `${propertyImagePreload}\n</head>`));
 // Capture the same React pages for every visitor. No bot detection or separate AI content.
-const staticRoutes = ['/', '/geographie', '/services', '/vendre', '/estimation', '/apropos', '/contact', '/honoraires', '/reglementation-immobiliere', '/plan-du-site', '/mentions-legales', '/confidentialite', '/cookies', '/accessibilite', '/biens', '/avis', '/nos-dernieres-ventes'];
+const staticRoutes = ['/', '/geographie', '/services', '/vendre', '/estimation', '/apropos', '/contact', '/honoraires', '/reglementation-immobiliere', '/plan-du-site', '/mentions-legales', '/confidentialite', '/cookies', '/accessibilite', '/biens', '/avis', '/nos-dernieres-ventes', '/histoire-immobilier-le-havre'];
 const guideRoutes = guides.map(guide => `/immobilier/${guide.id}`);
-const propertyRoutes = publicPropertyDetails.map(toCanonicalPropertyPath);
-const routes = [...new Set([...staticRoutes, ...guideRoutes, ...propertyRoutes])];
-const propertyAliases = publicPropertyDetails.flatMap(property => {
+// Vercel gives deployed files priority over function rewrites for the same path.
+const propertyRoutes = isVercelBuild ? [] : publicPropertyDetails.map(toCanonicalPropertyPath);
+const routes = [...new Set([...staticRoutes, ...guideRoutes, ...propertyRoutes, '/404'])];
+const propertyAliases = (isVercelBuild ? [] : publicPropertyDetails).flatMap(property => {
   const canonicalRoute = toCanonicalPropertyPath(property);
   const compatibilityRoutes = new Set([
     `/biens/${property.id}-${sanitizePropertySlug(property.slug)}`,
@@ -237,7 +239,7 @@ try {
     const page = await context.newPage();
     await page.goto(`http://127.0.0.1:4175${route}`);
     await page.waitForSelector('main h1');
-    await page.waitForFunction(() => document.querySelector('script[data-foch-jsonld]') && !document.title.includes('introuvable'));
+    await page.waitForSelector('script[data-foch-jsonld]', { state: 'attached' });
     if (routeProperty) {
       await page.waitForFunction(({ title, canonicalPath }) =>
         document.querySelector('main h1')?.textContent?.includes(title) &&
@@ -290,6 +292,12 @@ try {
           link.textContent = 'Consulter les annonces immobilières à jour';
           node.replaceWith(link);
         });
+      if (window.location.pathname === '/immobilier/le-havre') {
+        const listings = root.querySelector('[data-le-havre-listings]');
+        if (!listings) throw new Error('Missing Le Havre listing section');
+        listings.prepend(document.createComment('foch-le-havre-listings'));
+        listings.append(document.createComment('/foch-le-havre-listings'));
+      }
       root.querySelectorAll('[style]').forEach(node => {
         // Motion should never make prerendered text invisible with JavaScript disabled.
         for (const key of ['opacity', 'transform', 'filter']) node.style.removeProperty(key);
@@ -312,7 +320,12 @@ try {
   }
   // Write after capture so the preview always renders from the original SPA shell.
   for (const snapshot of snapshots) {
-    const filename = snapshot.route === '/' ? 'dist/index.html' : path.join('dist', snapshot.route, 'index.html');
+    if (snapshot.route === '/immobilier/le-havre') {
+      await mkdir('dist/seo', { recursive: true });
+      await writeFile('dist/seo/le-havre.html', snapshot.html);
+      if (isVercelBuild) continue;
+    }
+    const filename = snapshot.route === '/404' ? 'dist/404.html' : path.join('dist', snapshot.route, 'index.html');
     await mkdir(path.dirname(filename), { recursive: true });
     await writeFile(filename, snapshot.html);
   }
@@ -382,7 +395,7 @@ try {
   ].join('\n'));
   const robots = (await readFile('public/robots.txt', 'utf8')).replace(/^Sitemap:.*$/m, `Sitemap: ${siteUrl}/sitemap.xml`);
   await writeFile('dist/robots.txt', robots);
-  console.log(`Prerendered ${snapshots.length} public pages and ${propertyAliases.length} property URL aliases; sitemap and robots use ${siteUrl}.`);
+  console.log(`Prerendered ${snapshots.length - 1} public pages and ${propertyAliases.length} property URL aliases; sitemap and robots use ${siteUrl}.`);
 } finally {
   await browser?.close();
   await new Promise(resolve => server.httpServer.close(resolve));
