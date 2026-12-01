@@ -30,8 +30,8 @@
   ],
   "rewrites": [
     {
-      "source": "/annonce/:id([0-9]+)",
-      "destination": "/api/listing-page?listingRef=:id"
+      "source": "/annonce/:listingRef([0-9]+)",
+      "destination": "/api/listing-page?listingRef=:listingRef"
     },
     {
       "source": "/sitemap-listings.xml",
@@ -110,8 +110,8 @@
       "destination": "/nos-dernieres-ventes/index.html"
     },
     {
-      "source": "/biens/:listing([0-9]+[a-zA-Z0-9-]*)/:rest*",
-      "destination": "/api/listing-page?listingRoute=:listing"
+      "source": "/biens/:listingRoute([0-9]+[a-zA-Z0-9-]*)/:fochRest*",
+      "destination": "/api/listing-page?listingRoute=:listingRoute"
     },
     {
       "source": "/immobilier/le-havre",

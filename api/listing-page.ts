@@ -166,6 +166,7 @@ export default {
         const query = new URLSearchParams(url.search);
         query.delete("listingRef");
         query.delete("listingRoute");
+        query.delete("fochRest");
         const suffix = query.size ? `?${query}` : "";
         return new Response(null, { status: 308, headers: { Location: `${canonicalPath}${suffix}`, "Cache-Control": publicCache } });
       }
