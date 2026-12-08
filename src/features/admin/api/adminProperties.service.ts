@@ -65,6 +65,7 @@ export interface UpdatedAdminProperty {
   is_featured: boolean;
   is_online: boolean;
   agent_id: string | null;
+  price_amount: number;
   updated_at: string;
 }
 
@@ -74,6 +75,7 @@ export interface AdminPropertyUpdateInput {
   isFeatured?: boolean;
   isOnline?: boolean;
   agentId?: string | null;
+  priceAmount?: number;
 }
 
 export interface AdminPropertyLikeSummary {

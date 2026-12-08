@@ -155,7 +155,7 @@ async function updateProperty(
   const body = payload as Record<string, unknown>;
   const id = typeof body.id === "number" ? body.id : Number(body.id);
   if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "Invalid property reference.");
-  const allowedKeys = new Set(["id", "status", "isFeatured", "isOnline", "agentId"]);
+  const allowedKeys = new Set(["id", "status", "isFeatured", "isOnline", "agentId", "priceAmount"]);
   if (Object.keys(body).some((key) => !allowedKeys.has(key))) throw new HttpError(400, "Unsupported property update.");
 
   const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
@@ -179,13 +179,20 @@ async function updateProperty(
     }
     updates.agent_id = body.agentId;
   }
+  if ("priceAmount" in body) {
+    const price = body.priceAmount;
+    if (typeof price !== "number" || !Number.isInteger(price) || price < 1 || price > 2_147_483_647) {
+      throw new HttpError(400, "Saisissez un prix entre 1 et 2 147 483 647 €, sans centimes.");
+    }
+    updates.admin_price_override = price;
+  }
   if (Object.keys(updates).length === 1) throw new HttpError(400, "Choose a property field to update.");
 
   const { data, error } = await supabase
     .from("properties")
     .update(updates)
     .eq("id", id)
-    .select("id,status,admin_status_override,is_featured,is_online,agent_id,updated_at")
+    .select("id,status,admin_status_override,is_featured,is_online,agent_id,price_amount,updated_at")
     .maybeSingle();
 
   if (error) throw error;

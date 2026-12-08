@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { AnimatePresence, motion } from "framer-motion";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -14,6 +14,7 @@ import {
   Heart,
   KeyRound,
   LogOut,
+  Pencil,
   BadgeCheck,
   FileCheck2,
   Handshake,
@@ -41,6 +42,16 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -250,15 +261,110 @@ function PropertyIdentity({ property }: { property: AdminProperty }) {
   );
 }
 
-function PropertyPrice({ property, align = "start" }: { property: AdminProperty; align?: "start" | "end" }) {
-  const formattedPrice = new Intl.NumberFormat("fr-FR").format(property.price_amount);
+function parseSalePrice(value: string): number | null {
+  const digits = value.replace(/\s/g, "");
+  const amount = Number(digits);
+  return /^\d+$/.test(digits) && amount >= 1 && amount <= 2_147_483_647 ? amount : null;
+}
+
+function PropertyPrice({
+  property,
+  saving,
+  onSave,
+}: {
+  property: AdminProperty;
+  saving: boolean;
+  onSave: (priceAmount: number) => Promise<boolean>;
+}) {
+  const inputId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (saving) return;
+    if (nextOpen) {
+      setDraft(String(property.price_amount));
+      setInvalid(false);
+      setSaveFailed(false);
+    }
+    setOpen(nextOpen);
+  };
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving) return;
+    const price = parseSalePrice(draft);
+    if (price === null) {
+      setInvalid(true);
+      inputRef.current?.focus();
+      return;
+    }
+    setSaveFailed(false);
+    if (await onSave(price)) setOpen(false);
+    else setSaveFailed(true);
+  };
 
   return (
     <div className="min-w-0">
-      <p className={["inline-grid grid-cols-[auto_1.25rem] items-center gap-1 font-medium tabular-nums", align === "end" && "w-full justify-end"].filter(Boolean).join(" ")}>
-        <span className={align === "end" ? "text-right" : "text-left"}>{formattedPrice}</span>
-        <span className="text-center leading-none" aria-hidden="true">€</span>
-      </p>
+      <Dialog open={open} onOpenChange={handleOpenChange}>
+        <DialogTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-9 gap-2 whitespace-nowrap px-2 font-medium tabular-nums"
+            aria-label={`Modifier le prix de ${property.title} (${formatPrice(property.price_amount)})`}
+            disabled={saving}
+          >
+            {formatPrice(property.price_amount)}
+            <Pencil className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+          </Button>
+        </DialogTrigger>
+        <DialogContent hideCloseButton={saving}>
+          <DialogHeader>
+            <DialogTitle>Modifier le prix</DialogTitle>
+            <DialogDescription>{property.title} · Réf. {property.id}</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor={inputId}>Prix de vente (€)</Label>
+              <Input
+                id={inputId}
+                ref={inputRef}
+                inputMode="numeric"
+                value={draft}
+                readOnly={saving}
+                aria-invalid={invalid || undefined}
+                aria-describedby={invalid ? `${inputId}-error` : `${inputId}-hint`}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setDraft(value);
+                  if (invalid && parseSalePrice(value) !== null) setInvalid(false);
+                  setSaveFailed(false);
+                }}
+                onBlur={() => setInvalid(parseSalePrice(draft) === null)}
+              />
+              {invalid ? (
+                <p id={`${inputId}-error`} role="alert" className="text-sm text-destructive">
+                  Saisissez un prix entre 1 et 2 147 483 647 €, sans centimes.
+                </p>
+              ) : (
+                <p id={`${inputId}-hint`} className="text-sm text-muted-foreground">Montant en euros, sans centimes.</p>
+              )}
+            </div>
+            {saveFailed && (
+              <p role="alert" className="text-sm text-destructive">Impossible d’enregistrer le prix. Réessayez dans un instant.</p>
+            )}
+            <DialogFooter>
+              <DialogClose asChild><Button type="button" variant="outline" disabled={saving}>Annuler</Button></DialogClose>
+              <Button type="submit" disabled={saving}>{saving ? "Enregistrement…" : "Enregistrer"}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
       <p className="mt-1 text-xs text-muted-foreground">{formatArea(property.surface_m2)}</p>
     </div>
   );
@@ -737,11 +843,12 @@ export default function AdminPropertiesPage() {
 
   const changeProperty = async (input: AdminPropertyUpdateInput) => {
     const current = propertiesQuery.data?.find((property) => property.id === input.id);
-    if (!current || savingIds.has(input.id) || !supabaseClient) return;
-    if (input.status === current.status) return;
-    if (input.isFeatured === current.is_featured) return;
-    if (input.isOnline === current.is_online) return;
-    if ("agentId" in input && input.agentId === current.agent_id) return;
+    if (!current || savingIds.has(input.id) || !supabaseClient) return false;
+    if (input.status === current.status) return true;
+    if (input.isFeatured === current.is_featured) return true;
+    if (input.isOnline === current.is_online) return true;
+    if ("agentId" in input && input.agentId === current.agent_id) return true;
+    if (input.priceAmount === current.price_amount) return true;
 
     const optimisticUpdate: Partial<AdminProperty> = {};
     if (input.status) {
@@ -751,6 +858,7 @@ export default function AdminPropertiesPage() {
     if (input.isFeatured !== undefined) optimisticUpdate.is_featured = input.isFeatured;
     if (input.isOnline !== undefined) optimisticUpdate.is_online = input.isOnline;
     if ("agentId" in input) optimisticUpdate.agent_id = input.agentId ?? null;
+    if (input.priceAmount !== undefined) optimisticUpdate.price_amount = input.priceAmount;
 
     setSavingIds((existing) => new Set(existing).add(input.id));
     queryClient.setQueryData<AdminProperty[]>(ADMIN_PROPERTIES_QUERY_KEY, (properties) =>
@@ -762,6 +870,13 @@ export default function AdminPropertiesPage() {
       queryClient.setQueryData<AdminProperty[]>(ADMIN_PROPERTIES_QUERY_KEY, (properties) =>
         properties?.map((property) => (property.id === input.id ? { ...property, ...updated } : property)),
       );
+      if (input.priceAmount !== undefined) {
+        void queryClient.invalidateQueries({ queryKey: ["property", input.id] });
+        void queryClient.invalidateQueries({ queryKey: ["properties"] });
+        void queryClient.invalidateQueries({ queryKey: ["featured-properties"] });
+        toast({ title: "Prix mis à jour", description: `Le prix de vente est de ${formatPrice(updated.price_amount)}.` });
+        return true;
+      }
       const title = input.status
         ? "Statut mis à jour"
         : input.isFeatured !== undefined
@@ -777,12 +892,16 @@ export default function AdminPropertiesPage() {
             ? "La visibilité du bien est enregistrée."
             : "Le négociateur est enregistré.";
       toast({ title, description });
+      return true;
     } catch (error) {
       queryClient.setQueryData<AdminProperty[]>(ADMIN_PROPERTIES_QUERY_KEY, (properties) =>
         properties?.map((property) => (property.id === input.id ? { ...property, ...current } : property)),
       );
-      const message = error instanceof Error ? error.message : "Impossible d’enregistrer cette modification.";
-      toast({ title: "Enregistrement impossible", description: message, variant: "destructive" });
+      if (input.priceAmount === undefined) {
+        const message = error instanceof Error ? error.message : "Impossible d’enregistrer cette modification.";
+        toast({ title: "Enregistrement impossible", description: message, variant: "destructive" });
+      }
+      return false;
     } finally {
       setSavingIds((existing) => {
         const next = new Set(existing);
@@ -1244,7 +1363,13 @@ export default function AdminPropertiesPage() {
                                   <p className="text-xs font-medium">{formatPropertyType(property.property_type)}</p>
                                   <p className="mt-1 text-xs text-muted-foreground">Vente</p>
                                 </td>
-                                <td className="px-4 py-3.5 text-right"><PropertyPrice property={property} align="end" /></td>
+                                <td className="px-4 py-3.5 text-right">
+                                  <PropertyPrice
+                                    property={property}
+                                    saving={savingIds.has(property.id)}
+                                    onSave={(priceAmount) => changeProperty({ id: property.id, priceAmount })}
+                                  />
+                                </td>
                                 <td className="px-3 py-3.5 text-center">
                                   <PropertyFlagControl
                                     property={property}
@@ -1286,7 +1411,11 @@ export default function AdminPropertiesPage() {
                         <PropertyIdentity property={property} />
                         <div className="mt-3 flex items-center justify-between gap-3">
                           <div>
-                            <PropertyPrice property={property} />
+                            <PropertyPrice
+                              property={property}
+                              saving={savingIds.has(property.id)}
+                              onSave={(priceAmount) => changeProperty({ id: property.id, priceAmount })}
+                            />
                             <p className="mt-1 text-xs text-muted-foreground">{formatPropertyType(property.property_type)} · Vente</p>
                           </div>
                           <p className="text-[10px] text-muted-foreground">{formatDate(property.published_at ?? property.updated_at)}</p>
@@ -1339,7 +1468,7 @@ export default function AdminPropertiesPage() {
 
               <p className="mt-4 flex items-center gap-2 text-xs leading-5 text-muted-foreground">
                 <Check className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden="true" />
-                Les modifications sont enregistrées automatiquement et appliquées aux pages publiques.
+                Les modifications enregistrées sont appliquées aux pages publiques.
               </p>
             </section>
               </>
