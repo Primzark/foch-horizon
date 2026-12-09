@@ -1,7 +1,7 @@
 import { atLocation } from "@/lib/utils/frenchLocation";
 import { StorefrontPageHero } from "@/features/content/components/StorefrontPageHero";
-import { useEffect, useMemo } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useRef } from "react";
+import { Link, useLocation, useSearchParams, type NavigateOptions } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, Phone } from "lucide-react";
@@ -40,6 +40,11 @@ const defaultParams: PropertySearchParams = {
 
 export default function ListingsIndexPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { key: locationKey, state: locationState } = useLocation();
+  const paginationSourceKey = locationState?.paginationSourceKey as string | undefined;
+  const pendingPaginationSource = useRef<string | null>(null);
+  const filtersBarRef = useRef<HTMLDivElement>(null);
+  const resultsStartRef = useRef<HTMLDivElement>(null);
   const { reducedMotion } = useMotionPreference();
   const setSearchDrawerOpen = useUiStore((state) => state.setSearchDrawerOpen);
   const viewMode = useUiStore((state) => state.listingsViewMode);
@@ -121,6 +126,19 @@ export default function ListingsIndexPage() {
     },
   });
 
+  useEffect(() => {
+    if (!paginationSourceKey || pendingPaginationSource.current !== paginationSourceKey || query.isPending) return;
+    const filtersBar = filtersBarRef.current;
+    const resultsStart = resultsStartRef.current;
+    if (!filtersBar || !resultsStart) return;
+
+    const stickyTop = Number.parseFloat(window.getComputedStyle(filtersBar).top);
+    const filtersHeight = filtersBar.getBoundingClientRect().height;
+    const top = window.scrollY + resultsStart.getBoundingClientRect().top - stickyTop - filtersHeight - 12;
+    pendingPaginationSource.current = null;
+    window.scrollTo({ top, behavior: "instant" });
+  }, [locationKey, paginationSourceKey, query.isPending]);
+
   const isPriceSort = filters.sort === "price_asc" || filters.sort === "price_desc";
   const sortDirection = filters.sort === "price_asc" ? 1 : filters.sort === "price_desc" ? -1 : 0;
 
@@ -138,13 +156,19 @@ export default function ListingsIndexPage() {
     ? `${viewMode}-${filters.sort ?? "newest"}-${query.data.page}-${query.data.total}-${query.data.items.map((item) => item.id).join("-")}`
     : `${viewMode}-loading`;
 
-  const updateFilters = (updates: Partial<PropertySearchParams>) => {
+  const updateFilters = (updates: Partial<PropertySearchParams>, options?: NavigateOptions) => {
     const next = { ...filters, ...updates };
     if (!updates.page) {
       next.page = 1;
     }
     persistAppliedPropertySearchFilters(next);
-    setSearchParams(buildContextualSearchParams(next));
+    setSearchParams(buildContextualSearchParams(next), options);
+  };
+
+  const changePage = (page: number) => {
+    if (page === filters.page) return;
+    pendingPaginationSource.current = locationKey;
+    updateFilters({ page }, { state: { paginationSourceKey: locationKey } });
   };
 
   const clearFilter = (key: keyof PropertySearchParams) => {
@@ -249,6 +273,7 @@ export default function ListingsIndexPage() {
 
       <section className="container mx-auto px-4 py-6">
       <FiltersBar
+        containerRef={filtersBarRef}
         sort={filters.sort ?? "newest"}
         onSortChange={(value) => updateFilters({ sort: value as PropertySearchParams["sort"] })}
         viewMode={viewMode}
@@ -305,6 +330,7 @@ export default function ListingsIndexPage() {
         </div>
       )}
 
+      <div ref={resultsStartRef} aria-hidden="true" />
       {query.isLoading && (
         <>
           <SearchThinkingState
@@ -405,7 +431,7 @@ export default function ListingsIndexPage() {
                     page={query.data.page}
                     pageSize={query.data.pageSize}
                     total={query.data.total}
-                    onPageChange={(page) => updateFilters({ page })}
+                    onPageChange={changePage}
                   />
                 ) : (
                   <>
@@ -436,7 +462,7 @@ export default function ListingsIndexPage() {
                       page={query.data.page}
                       pageSize={query.data.pageSize}
                       total={query.data.total}
-                      onChange={(page) => updateFilters({ page })}
+                      onChange={changePage}
                     />
                   </>
                 )}

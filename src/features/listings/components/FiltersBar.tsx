@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { LayoutGrid, List, Map as MapIcon, SlidersHorizontal } from "lucide-react";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { SearchCountBadge } from "@/features/listings/components/SearchCountBadg
 import { useMotionPreference } from "@/lib/visuals/useMotionPreference";
 
 interface FiltersBarProps {
+  containerRef?: Ref<HTMLDivElement>;
   sort: string;
   onSortChange: (value: string) => void;
   viewMode: "grid" | "list" | "map";
@@ -18,6 +20,7 @@ interface FiltersBarProps {
 }
 
 export function FiltersBar({
+  containerRef,
   sort,
   onSortChange,
   viewMode,
@@ -29,7 +32,7 @@ export function FiltersBar({
   const { reducedMotion } = useMotionPreference();
 
   return (
-    <div className="sticky top-[calc(93px+env(safe-area-inset-top))] lg:top-[calc(145px+env(safe-area-inset-top))] z-30 rounded-2xl border border-border bg-background/85 p-3 backdrop-blur supports-[backdrop-filter]:bg-background/70">
+    <div ref={containerRef} className="sticky top-[calc(93px+env(safe-area-inset-top))] lg:top-[calc(145px+env(safe-area-inset-top))] z-30 rounded-2xl border border-border bg-background/85 p-3 backdrop-blur supports-[backdrop-filter]:bg-background/70">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground" role="status" aria-live="polite" aria-busy={isLoading}>
